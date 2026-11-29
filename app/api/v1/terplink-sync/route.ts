@@ -4,7 +4,6 @@ import { fetchTerpLinkEvents, mapLocation } from '@/lib/terplink/adapter'
 
 export const dynamic = 'force-dynamic'
 
-const HOST_EMAIL = 'rsingh06@umd.edu'
 const UNIVERSITY_ID = 'umd'
 const DEFAULT_CAPACITY = 30
 
@@ -21,11 +20,6 @@ export async function GET(req: Request) {
   // }
 
   try {
-    const { data: { users }, error: userErr } = await supabase.auth.admin.listUsers()
-    if (userErr) throw userErr
-    const host = users.find(u => u.email === HOST_EMAIL)
-    if (!host) throw new Error(`Host user ${HOST_EMAIL} not found`)
-
     const events = await fetchTerpLinkEvents({ take: 100 })
 
     const rows = events.map(e => ({
@@ -37,15 +31,17 @@ export async function GET(req: Request) {
       start_time:         e.start_time,
       status:             'approved',
       university_id:      UNIVERSITY_ID,
-      host_id:            host.id,
+      source:             'org',
+      host_id:            null,
+      external_id:        `terplink-${e.terplink_id}`,
+      external_url:       `https://terplink.umd.edu/event/${e.terplink_id}`,
       availability_block: e.availability_block,
-      metadata:           { terplink_id: e.terplink_id, organization: e.organization },
     }))
 
     const { error } = await supabase
       .from('activities')
       .upsert(rows, {
-        onConflict: 'host_id,start_time,title',
+        onConflict: 'external_id',
         ignoreDuplicates: false,
       })
 
