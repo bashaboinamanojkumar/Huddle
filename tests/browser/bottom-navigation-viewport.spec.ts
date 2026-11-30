@@ -162,15 +162,20 @@ test("checking state does not create document-level vertical overflow", async ({
   const authGate = new Promise<void>((resolve) => {
     releaseAuthRequest = resolve
   })
+  const stalledAuth: Promise<unknown>[] = []
 
-  await page.route("**/auth/v1/user", async (route) => {
-    if (page.url().includes("/auth/continue")) {
+  await page.route("**/auth/v1/user", (route) => {
+    const handled = (async () => {
+      if (page.url().includes("/auth/continue")) {
+        await route.continue()
+        return
+      }
+      authRequestBlocked = true
+      await authGate
       await route.continue()
-      return
-    }
-    authRequestBlocked = true
-    await authGate
-    await route.continue()
+    })()
+    stalledAuth.push(handled)
+    return handled
   })
 
   try {
@@ -184,6 +189,7 @@ test("checking state does not create document-level vertical overflow", async ({
     await expectNoDocumentOverflow(page, mobileViewport.height)
   } finally {
     releaseAuthRequest?.()
+    await Promise.all(stalledAuth)
     await page.unroute("**/auth/v1/user")
   }
 })
@@ -204,9 +210,14 @@ test("reload aligns confirmation and authenticated shells to the visible viewpor
   const authGate = new Promise<void>((resolve) => {
     releaseAuthRequest = resolve
   })
-  await page.route("**/auth/v1/user", async (route) => {
-    await authGate
-    await route.continue()
+  const stalledAuth: Promise<unknown>[] = []
+  await page.route("**/auth/v1/user", (route) => {
+    const handled = (async () => {
+      await authGate
+      await route.continue()
+    })()
+    stalledAuth.push(handled)
+    return handled
   })
   await page.evaluate((key) => sessionStorage.setItem(key, "true"), storageKey)
 
@@ -223,6 +234,7 @@ test("reload aligns confirmation and authenticated shells to the visible viewpor
     expect(await page.evaluate(() => window.scrollY)).toBe(0)
   } finally {
     releaseAuthRequest?.()
+    await Promise.all(stalledAuth)
     await page.unroute("**/auth/v1/user")
   }
 
@@ -302,9 +314,14 @@ test("refresh ignores a stale visual viewport that is taller than the screen", a
   const authGate = new Promise<void>((resolve) => {
     releaseAuthRequest = resolve
   })
-  await page.route("**/auth/v1/user", async (route) => {
-    await authGate
-    await route.continue()
+  const stalledAuth: Promise<unknown>[] = []
+  await page.route("**/auth/v1/user", (route) => {
+    const handled = (async () => {
+      await authGate
+      await route.continue()
+    })()
+    stalledAuth.push(handled)
+    return handled
   })
   await page.evaluate((key) => sessionStorage.setItem(key, "true"), storageKey)
 
@@ -317,6 +334,7 @@ test("refresh ignores a stale visual viewport that is taller than the screen", a
     )
   } finally {
     releaseAuthRequest?.()
+    await Promise.all(stalledAuth)
     await page.unroute("**/auth/v1/user")
   }
 

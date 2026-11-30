@@ -218,10 +218,15 @@ test("invalid pulls and repeated pulls during one request never start another re
   let releaseProfiles: (() => void) | undefined
   let gatedProfileRequests = 0
   const profilesGate = new Promise<void>((resolve) => { releaseProfiles = resolve })
-  await page.route("**/rest/v1/profiles*", async (route) => {
-    gatedProfileRequests += 1
-    await profilesGate
-    await route.continue()
+  const stalledProfiles: Promise<unknown>[] = []
+  await page.route("**/rest/v1/profiles*", (route) => {
+    const handled = (async () => {
+      gatedProfileRequests += 1
+      await profilesGate
+      await route.continue()
+    })()
+    stalledProfiles.push(handled)
+    return handled
   })
 
   await dispatchPull(page, { deltaY: 180 })
@@ -229,8 +234,9 @@ test("invalid pulls and repeated pulls during one request never start another re
   await dispatchPull(page, { deltaY: 180 })
   expect(gatedProfileRequests).toBe(1)
   releaseProfiles?.()
-  await page.unroute("**/rest/v1/profiles*")
+  await Promise.all(stalledProfiles)
   await expect(main).toHaveAttribute("aria-busy", "false")
+  await page.unroute("**/rest/v1/profiles*")
   await expectStableShell(page)
 })
 
